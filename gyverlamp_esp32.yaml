@@ -1,0 +1,1128 @@
+substitutions:
+  device_name: gyverlamp-esp32
+  friendly_name: GyverLamp ESP32
+  led_pin: GPIO23
+  touch_pin: GPIO33
+  # Фильтрация ложных коротких импульсов сенсорной кнопки TTP223.
+  # Если кнопка всё еще самопроизвольно срабатывает — увеличьте touch_filter_on до 120-150ms.
+  # Если короткие клики стали плохо распознаваться — уменьшите до 50-60ms.
+  touch_filter_on: 90ms
+  touch_filter_off: 70ms
+  touch_min_click_ms: "90"
+  num_leds: "256"         # 16x16
+  effect_count: "87"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  includes:
+    - gyverlamp_effects_esp32.h
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: load_effect_profile_controls
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+
+ota:
+  platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "${friendly_name} Fallback"
+    password: "12345678"
+
+captive_portal:
+
+preferences:
+  flash_write_interval: 30s
+
+# Источник реального времени для эффекта "Часы".
+time:
+  - platform: homeassistant
+    id: ha_time
+
+# Текст, который будет выводиться эффектом "Бегущая строка".
+# Меняется прямо из Home Assistant как обычная текстовая сущность.
+text:
+  - platform: template
+    id: gyver_scroll_text
+    name: "GyverLamp Scroll Text"
+    optimistic: true
+    restore_value: true
+    initial_value: "GYVER ESPHOME"
+    min_length: 0
+    max_length: 96
+    mode: text
+
+number:
+  - platform: template
+    id: gyver_speed
+    name: "GyverLamp Speed"
+    min_value: 1
+    max_value: 255
+    step: 1
+    initial_value: 180
+    optimistic: true
+    restore_value: true
+    set_action:
+      - lambda: |-
+          float value = x;
+          if (value < 1) value = 1;
+          if (value > 255) value = 255;
+          int idx = GL_effect_index_clamped(id(effect_index));
+          id(effect_speed_profiles)[idx] = static_cast<uint8_t>(value);
+          id(gyver_speed).publish_state(value);
+
+  - platform: template
+    id: gyver_scale
+    name: "GyverLamp Scale"
+    min_value: 1
+    max_value: 100
+    step: 1
+    initial_value: 50
+    optimistic: true
+    restore_value: true
+    set_action:
+      - lambda: |-
+          float value = x;
+          if (value < 1) value = 1;
+          if (value > 100) value = 100;
+          int idx = GL_effect_index_clamped(id(effect_index));
+          id(effect_scale_profiles)[idx] = static_cast<uint8_t>(value);
+          id(gyver_scale).publish_state(value);
+
+# Сброс сохранённых яркости/скорости/масштаба всех эффектов к значениям по умолчанию.
+button:
+  - platform: template
+    id: gyver_reset_effect_profiles
+    name: "GyverLamp Reset Effect Settings"
+    on_press:
+      - lambda: |-
+          id(profile_apply_guard) = true;
+          GL_reset_effect_profiles(id(effect_speed_profiles), id(effect_scale_profiles), id(effect_brightness_profiles));
+
+          int idx = GL_effect_index_clamped(id(effect_index));
+          const char *effect_name = GL_effect_name_by_index(idx);
+          id(gyver_speed).publish_state(GL_DEFAULT_SPEED);
+          id(gyver_scale).publish_state(GL_DEFAULT_SCALE);
+
+          if (id(matrix_light).current_values.is_on()) {
+            auto call = id(matrix_light).turn_on();
+            call.set_effect(std::string(effect_name));
+            call.set_brightness(GL_DEFAULT_BRIGHTNESS / 100.0f);
+            call.perform();
+          }
+      - delay: 350ms
+      - lambda: |-
+          id(profile_apply_guard) = false;
+
+select:
+  - platform: template
+    id: gyver_effect_select
+    name: "GyverLamp Effect"
+    optimistic: true
+    restore_value: true
+    initial_option: "Gyver: Радуга 3D"
+    options:
+      - "Gyver: Белый свет"
+      - "Gyver: Цвет"
+      - "Gyver: Смена цвета"
+      - "Gyver: Безумие"
+      - "Gyver: Облака"
+      - "Gyver: Лава"
+      - "Gyver: Плазма"
+      - "Gyver: Радуга 3D"
+      - "Gyver: Павлин"
+      - "Gyver: Зебра"
+      - "Gyver: Лес"
+      - "Gyver: Океан"
+      - "Gyver: Мячики"
+      - "Gyver: Мячики без границ"
+      - "Gyver: Попкорн"
+      - "Gyver: Спирали"
+      - "Gyver: Призмата"
+      - "Gyver: Дымовые шашки"
+      - "Gyver: Пламя"
+      - "Gyver: Огонь 2021"
+      - "Gyver: Тихий океан"
+      - "Gyver: Тени"
+      - "Gyver: ДНК"
+      - "Gyver: Стая"
+      - "Gyver: Стая и хищник"
+      - "Gyver: Мотыльки"
+      - "Gyver: Лампа с мотыльками"
+      - "Gyver: Змейки"
+      - "Gyver: Nexus"
+      - "Gyver: Шары"
+      - "Gyver: Синусоид"
+      - "Gyver: Метаболз"
+      - "Gyver: Северное сияние"
+      - "Gyver: Плазменная лампа"
+      - "Gyver: Лавовая лампа"
+      - "Gyver: Жидкая лампа"
+      - "Gyver: Жидкая лампа auto"
+      - "Gyver: Капли на стекле"
+      - "Gyver: Матрица"
+      - "Gyver: Огонь 2012"
+      - "Gyver: Огонь 2018"
+      - "Gyver: Огонь 2020"
+      - "Gyver: Огонь"
+      - "Gyver: Вихри пламени"
+      - "Gyver: Разноцветные вихри"
+      - "Gyver: Магма"
+      - "Gyver: Кипение"
+      - "Gyver: Водопад"
+      - "Gyver: Водопад 4 в 1"
+      - "Gyver: Бассейн"
+      - "Gyver: Пульс"
+      - "Gyver: Радужный пульс"
+      - "Gyver: Белый пульс"
+      - "Gyver: Осциллятор"
+      - "Gyver: Источник"
+      - "Gyver: Фея"
+      - "Gyver: Комета"
+      - "Gyver: Одноцветная комета"
+      - "Gyver: Две кометы"
+      - "Gyver: Три кометы"
+      - "Gyver: Притяжение"
+      - "Gyver: Парящий огонь"
+      - "Gyver: Верховой огонь"
+      - "Gyver: Радужный змей"
+      - "Gyver: Конфетти"
+      - "Gyver: Мерцание"
+      - "Gyver: Дым"
+      - "Gyver: Разноцветный дым"
+      - "Gyver: Пикассо"
+      - "Gyver: Волны"
+      - "Gyver: Цветные драже"
+      - "Gyver: Кодовый замок"
+      - "Gyver: Кубик Рубика"
+      - "Gyver: Тучка в банке"
+      - "Gyver: Гроза в банке"
+      - "Gyver: Осадки"
+      - "Gyver: Разноцветный дождь"
+      - "Gyver: Снегопад"
+      - "Gyver: Звездопад / Метель"
+      - "Gyver: Прыгуны"
+      - "Gyver: Светлячки"
+      - "Gyver: Светлячки со шлейфом"
+      - "Gyver: Люменьер"
+      - "Gyver: Пейнтбол"
+      - "Gyver: Радуга"
+      - "Gyver: Часы"
+      - "Gyver: Бегущая строка"
+    set_action:
+      - lambda: |-
+          // Выбор через GyverLamp Effect — основной способ управления эффектами.
+          // Сразу ставим guard, чтобы light.on_state не успел принять старый активный эффект
+          // за выбор из стандартного меню light и не перезаписал effect_index обратно.
+          id(profile_apply_guard) = true;
+          std::string effect_name(x.c_str(), x.size());
+          int idx = GL_find_effect_index(effect_name.c_str());
+          if (idx >= 0) {
+            id(effect_index) = idx;
+          }
+          id(apply_effect_profile_and_turn_on).execute();
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: matrix_light
+    name: "${friendly_name}"
+    pin: ${led_pin}
+    num_leds: ${num_leds}
+    chipset: WS2812
+    rgb_order: GRB
+    max_refresh_rate: 16ms
+    restore_mode: RESTORE_DEFAULT_OFF
+    default_transition_length: 0s
+    gamma_correct: 2.8
+    # Для 256 светодиодов это ограничивает яркость и ток. При хорошем БП можно увеличить.
+    color_correct: [70%, 70%, 70%]
+    # Если лампу включили обычным выключателем light в Home Assistant,
+    # через небольшой delay проверяем: если активного эффекта нет, включаем выбранный GyverLamp Effect.
+    # Delay нужен, чтобы не перебить эффект, если он был выбран напрямую в стандартном меню light.
+    on_turn_on:
+      - delay: 80ms
+      - if:
+          condition:
+            lambda: |-
+              auto effect = id(matrix_light).get_effect_name();
+              return effect.empty() || strcmp(effect.c_str(), "None") == 0;
+          then:
+            - script.execute: apply_current_select_effect
+
+    # Если эффект выбран через стандартное меню эффекта у light, синхронизируем отдельный select GyverLamp Effect.
+    # Если меняется яркость активного эффекта — сохраняем её в профиль именно этого эффекта.
+    on_state:
+      - lambda: |-
+          if (id(profile_apply_guard)) return;
+          if (!id(matrix_light).current_values.is_on()) return;
+
+          auto effect = id(matrix_light).get_effect_name();
+          // При обычном включении через switch Home Assistant лампа на мгновение может подняться
+          // как простой цвет без эффекта. В этот момент нельзя сохранять яркость, иначе профиль
+          // выбранного эффекта перезапишется цветовым состоянием лампы.
+          if (effect.empty() || strcmp(effect.c_str(), "None") == 0) return;
+
+          std::string effect_name(effect.c_str());
+          int active_idx = GL_find_effect_index(effect_name.c_str());
+          if (active_idx < 0) return;
+
+          // Если эффект выбран через стандартное меню light, синхронизируем GyverLamp Effect
+          // и применяем сохранённый профиль этого эффекта.
+          if (active_idx != id(effect_index)) {
+            id(profile_apply_guard) = true;
+            id(effect_index) = active_idx;
+            auto selected = id(gyver_effect_select).current_option();
+            if (selected.empty() || strcmp(selected.c_str(), effect_name.c_str()) != 0) {
+              id(gyver_effect_select).publish_state(effect_name);
+            }
+            id(apply_effect_profile_and_turn_on).execute();
+            return;
+          }
+
+          // Яркость могла быть изменена из карточки light в Home Assistant.
+          // Сохраняем её только если реально изменилось значение, чтобы не дёргать flash лишний раз.
+          uint8_t brightness = GL_brightness_float_to_percent(id(matrix_light).current_values.get_brightness());
+          if (id(effect_brightness_profiles)[active_idx] != brightness) {
+            id(effect_brightness_profiles)[active_idx] = brightness;
+          }
+
+    effects:
+      - addressable_lambda:
+          name: "Gyver: Белый свет"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 0, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Цвет"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 1, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Смена цвета"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 2, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Безумие"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 3, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Облака"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 4, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Лава"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 5, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Плазма"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 6, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Радуга 3D"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 7, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Павлин"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 8, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Зебра"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 9, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Лес"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 10, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Океан"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 11, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Мячики"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 12, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Мячики без границ"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 13, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Попкорн"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 14, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Спирали"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 15, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Призмата"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 16, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Дымовые шашки"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 17, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Пламя"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 18, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Огонь 2021"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 19, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Тихий океан"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 20, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Тени"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 21, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: ДНК"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 22, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Стая"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 23, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Стая и хищник"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 24, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Мотыльки"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 25, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Лампа с мотыльками"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 26, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Змейки"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 27, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Nexus"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 28, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Шары"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 29, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Синусоид"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 30, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Метаболз"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 31, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Северное сияние"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 32, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Плазменная лампа"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 33, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Лавовая лампа"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 34, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Жидкая лампа"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 35, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Жидкая лампа auto"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 36, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Капли на стекле"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 37, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Матрица"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 38, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Огонь 2012"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 39, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Огонь 2018"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 40, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Огонь 2020"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 41, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Огонь"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 42, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Вихри пламени"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 43, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Разноцветные вихри"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 44, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Магма"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 45, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Кипение"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 46, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Водопад"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 47, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Водопад 4 в 1"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 48, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Бассейн"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 49, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Пульс"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 50, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Радужный пульс"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 51, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Белый пульс"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 52, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Осциллятор"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 53, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Источник"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 54, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Фея"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 55, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Комета"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 56, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Одноцветная комета"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 57, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Две кометы"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 58, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Три кометы"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 59, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Притяжение"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 60, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Парящий огонь"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 61, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Верховой огонь"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 62, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Радужный змей"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 63, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Конфетти"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 64, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Мерцание"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 65, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Дым"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 66, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Разноцветный дым"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 67, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Пикассо"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 68, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Волны"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 69, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Цветные драже"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 70, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Кодовый замок"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 71, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Кубик Рубика"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 72, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Тучка в банке"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 73, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Гроза в банке"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 74, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Осадки"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 75, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Разноцветный дождь"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 76, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Снегопад"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 77, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Звездопад / Метель"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 78, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Прыгуны"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 79, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Светлячки"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 80, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Светлячки со шлейфом"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 81, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Люменьер"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 82, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Пейнтбол"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 83, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Радуга"
+          update_interval: 30ms
+          lambda: |-
+            GL_effect_dispatch(it, 84, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run);
+
+      - addressable_lambda:
+          name: "Gyver: Часы"
+          update_interval: 30ms
+          lambda: |-
+            // Для твоей матрицы часы требуют отдельной ориентации:
+            // итогово: часы читаются нормально, без зеркального порядка цифр.
+            // В исходных координатах это top-bottom mirror; на физической матрице
+            // оно компенсирует зеркальность, появившуюся после ROT180.
+            const uint8_t clock_transform = GL_TEXT_TRANSFORM_VERTICAL_MIRROR;
+            auto now = id(ha_time).now();
+            if (now.is_valid()) {
+              GL_clock(it, (uint8_t) now.hour, (uint8_t) now.minute, (uint8_t) id(gyver_scale).state, initial_run, clock_transform);
+            } else {
+              // Если Home Assistant еще не передал время, временно показываем uptime-часы.
+              GL_clock_fake(it, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run, clock_transform);
+            }
+
+      - addressable_lambda:
+          name: "Gyver: Бегущая строка"
+          update_interval: 30ms
+          lambda: |-
+            // Бегущая строка на твоей матрице корректна без дополнительного поворота.
+            GL_text(it, (uint8_t) id(gyver_speed).state, (uint8_t) id(gyver_scale).state, initial_run, id(gyver_scroll_text).state.c_str(), GL_TEXT_TRANSFORM_NONE);
+
+binary_sensor:
+  - platform: gpio
+    id: touch_button
+    name: "GyverLamp Touch Button"
+    pin:
+      number: ${touch_pin}
+      mode:
+        input: true
+      inverted: false       # TTP223 обычно active-high. Если кнопка работает наоборот — поставить true.
+    filters:
+      # Пропускаем только нажатия, которые держатся дольше фильтра.
+      # Это отсеивает случайные короткие HIGH-импульсы от TTP223.
+      - delayed_on: ${touch_filter_on}
+      - delayed_off: ${touch_filter_off}
+
+# Состояния для собственной обработки кнопки в стиле GyverButton.
+globals:
+  - id: effect_index
+    type: int
+    restore_value: true
+    initial_value: "7"
+  - id: dim_up
+    type: bool
+    restore_value: true
+    initial_value: "true"
+  - id: profile_apply_guard
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: effect_speed_profiles
+    type: std::array<uint8_t, 87>
+    restore_value: true
+    initial_value: "GL_default_speed_profiles()"
+  - id: effect_scale_profiles
+    type: std::array<uint8_t, 87>
+    restore_value: true
+    initial_value: "GL_default_scale_profiles()"
+  - id: effect_brightness_profiles
+    type: std::array<uint8_t, 87>
+    restore_value: true
+    initial_value: "GL_default_brightness_profiles()"
+  - id: btn_last
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: btn_press_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+  - id: btn_release_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+  - id: btn_last_step_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: "0"
+  - id: btn_clicks
+    type: int
+    restore_value: false
+    initial_value: "0"
+  - id: btn_hold_active
+    type: bool
+    restore_value: false
+    initial_value: "false"
+  - id: btn_hold_mode
+    type: int
+    restore_value: false
+    initial_value: "0"
+
+script:
+  - id: load_effect_profile_controls
+    mode: restart
+    then:
+      - lambda: |-
+          auto selected = id(gyver_effect_select).current_option();
+          if (!selected.empty()) {
+            int selected_idx = GL_find_effect_index(selected.c_str());
+            if (selected_idx >= 0) id(effect_index) = selected_idx;
+          }
+
+          int idx = GL_effect_index_clamped(id(effect_index));
+          id(effect_index) = idx;
+          id(gyver_speed).publish_state(GL_sanitize_speed(id(effect_speed_profiles)[idx]));
+          id(gyver_scale).publish_state(GL_sanitize_scale(id(effect_scale_profiles)[idx]));
+
+  - id: apply_effect_profile_and_turn_on
+    mode: restart
+    then:
+      - lambda: |-
+          id(profile_apply_guard) = true;
+
+          int idx = GL_effect_index_clamped(id(effect_index));
+          id(effect_index) = idx;
+          const char *effect_name = GL_effect_name_by_index(idx);
+
+          uint8_t saved_speed = GL_sanitize_speed(id(effect_speed_profiles)[idx]);
+          uint8_t saved_scale = GL_sanitize_scale(id(effect_scale_profiles)[idx]);
+          uint8_t saved_brightness = GL_sanitize_brightness(id(effect_brightness_profiles)[idx]);
+
+          // Если в памяти были мусорные/нулевые значения после старой прошивки — нормализуем их.
+          id(effect_speed_profiles)[idx] = saved_speed;
+          id(effect_scale_profiles)[idx] = saved_scale;
+          id(effect_brightness_profiles)[idx] = saved_brightness;
+
+          id(gyver_speed).publish_state(saved_speed);
+          id(gyver_scale).publish_state(saved_scale);
+
+          auto selected = id(gyver_effect_select).current_option();
+          if (selected.empty() || strcmp(selected.c_str(), effect_name) != 0) {
+            id(gyver_effect_select).publish_state(effect_name);
+          }
+
+          auto call = id(matrix_light).turn_on();
+          call.set_effect(std::string(effect_name));
+          call.set_brightness(saved_brightness / 100.0f);
+          call.perform();
+      - delay: 350ms
+      - lambda: |-
+          id(profile_apply_guard) = false;
+
+  - id: apply_selected_effect
+    mode: restart
+    then:
+      - lambda: |-
+          id(effect_index) = GL_effect_index_clamped(id(effect_index));
+          const char *effect_name = GL_effect_name_by_index(id(effect_index));
+          auto sc = id(gyver_effect_select).make_call();
+          sc.set_option(effect_name);
+          sc.perform();
+
+  - id: apply_current_select_effect
+    mode: restart
+    then:
+      - lambda: |-
+          auto selected = id(gyver_effect_select).current_option();
+          if (!selected.empty()) {
+            int idx = GL_find_effect_index(selected.c_str());
+            if (idx >= 0) id(effect_index) = idx;
+          }
+          id(apply_effect_profile_and_turn_on).execute();
+
+  - id: gyver_toggle
+    mode: restart
+    then:
+      - if:
+          condition:
+            light.is_on: matrix_light
+          then:
+            - light.turn_off:
+                id: matrix_light
+                transition_length: 250ms
+          else:
+            - script.execute: apply_current_select_effect
+
+  - id: gyver_next_effect
+    mode: restart
+    then:
+      - lambda: |-
+          id(profile_apply_guard) = true;
+          id(effect_index) = (id(effect_index) + 1) % ${effect_count};
+      - script.execute: apply_selected_effect
+
+  - id: gyver_prev_effect
+    mode: restart
+    then:
+      - lambda: |-
+          id(profile_apply_guard) = true;
+          id(effect_index)--;
+          if (id(effect_index) < 0) id(effect_index) = ${effect_count} - 1;
+      - script.execute: apply_selected_effect
+
+interval:
+  # Подстраховка для сохранения яркости профиля: если Home Assistant изменил яркость,
+  # а light.on_state не успел поймать это изменение, раз в секунду синхронизируем текущую
+  # яркость активного эффекта с его профилем.
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (id(profile_apply_guard)) return;
+          if (!id(matrix_light).current_values.is_on()) return;
+
+          auto effect = id(matrix_light).get_effect_name();
+          if (effect.empty() || strcmp(effect.c_str(), "None") == 0) return;
+
+          int active_idx = GL_find_effect_index(effect.c_str());
+          if (active_idx < 0) return;
+          if (active_idx != id(effect_index)) return;
+
+          uint8_t brightness = GL_brightness_float_to_percent(id(matrix_light).current_values.get_brightness());
+          if (id(effect_brightness_profiles)[active_idx] != brightness) {
+            id(effect_brightness_profiles)[active_idx] = brightness;
+          }
+
+  # Обработка кнопки близко к логике button.ino:
+  # 1 клик — вкл/выкл; 2 клика — следующий эффект; 3 клика — предыдущий эффект;
+  # удержание — яркость 30–100%; 1 клик + удержание — скорость; 2 клика + удержание — масштаб.
+  - interval: 20ms
+    then:
+      - lambda: |-
+          const uint32_t CLICK_TIMEOUT = 500;
+          const uint32_t HOLD_TIMEOUT = 650;
+          const uint32_t STEP_TIMEOUT = 100;
+          const uint32_t TOUCH_MIN_CLICK_MS = ${touch_min_click_ms};
+          const uint32_t now = esphome::millis();
+          const bool pressed = id(touch_button).state;
+
+          if (pressed && !id(btn_last)) {
+            id(btn_press_ms) = now;
+            id(btn_last_step_ms) = now;
+            id(btn_hold_active) = false;
+            id(btn_hold_mode) = id(btn_clicks);  // сколько коротких кликов было перед удержанием
+          }
+
+          if (!pressed && id(btn_last)) {
+            uint32_t held = now - id(btn_press_ms);
+            if (!id(btn_hold_active) && held >= TOUCH_MIN_CLICK_MS) {
+              id(btn_clicks)++;
+              id(btn_release_ms) = now;
+            }
+            id(btn_hold_active) = false;
+          }
+
+          if (pressed && !id(btn_hold_active) && (now - id(btn_press_ms) >= HOLD_TIMEOUT)) {
+            id(btn_hold_active) = true;
+            id(dim_up) = !id(dim_up);
+            id(btn_last_step_ms) = 0;
+
+            // Удержание на выключенной лампе включает белый свет, как в оригинальном button.ino.
+            if (!id(matrix_light).current_values.is_on() && id(btn_hold_mode) == 0) {
+              id(profile_apply_guard) = true;
+              id(effect_index) = 0;
+              id(gyver_effect_select).publish_state(GL_effect_name_by_index(0));
+              id(apply_effect_profile_and_turn_on).execute();
+            }
+          }
+
+          if (pressed && id(btn_hold_active) && (now - id(btn_last_step_ms) >= STEP_TIMEOUT)) {
+            id(btn_last_step_ms) = now;
+
+            if (id(btn_hold_mode) == 0) {
+              // Яркость при удержании меняется только в одном направлении.
+              // Достигнув границы, она останавливается, а не начинает идти обратно.
+              // Направление меняется при следующем новом удержании кнопки.
+              const float BRIGHTNESS_MIN = 0.30f;
+              const float BRIGHTNESS_MAX = 1.00f;
+              const float BRIGHTNESS_STEP = 0.045f;
+
+              float b = id(matrix_light).current_values.get_brightness();
+              if (b < BRIGHTNESS_MIN) b = BRIGHTNESS_MIN;
+
+              if (id(dim_up)) {
+                b += BRIGHTNESS_STEP;
+                if (b > BRIGHTNESS_MAX) b = BRIGHTNESS_MAX;
+              } else {
+                b -= BRIGHTNESS_STEP;
+                if (b < BRIGHTNESS_MIN) b = BRIGHTNESS_MIN;
+              }
+
+              int idx = GL_effect_index_clamped(id(effect_index));
+              id(effect_brightness_profiles)[idx] = GL_brightness_float_to_percent(b);
+
+              auto call = id(matrix_light).turn_on();
+              call.set_transition_length(0);
+              call.set_brightness(b);
+              call.perform();
+            } else if (id(btn_hold_mode) == 1) {
+              float v = id(gyver_speed).state + (id(dim_up) ? 3 : -3);
+              if (v > 255) { v = 255; id(dim_up) = false; }
+              if (v < 1) { v = 1; id(dim_up) = true; }
+              id(gyver_speed).publish_state(v);
+              id(effect_speed_profiles)[GL_effect_index_clamped(id(effect_index))] = static_cast<uint8_t>(v);
+            } else if (id(btn_hold_mode) == 2) {
+              float v = id(gyver_scale).state + (id(dim_up) ? 2 : -2);
+              if (v > 100) { v = 100; id(dim_up) = false; }
+              if (v < 1) { v = 1; id(dim_up) = true; }
+              id(gyver_scale).publish_state(v);
+              id(effect_scale_profiles)[GL_effect_index_clamped(id(effect_index))] = static_cast<uint8_t>(v);
+            }
+          }
+
+          if (!pressed && id(btn_clicks) > 0 && (now - id(btn_release_ms) > CLICK_TIMEOUT)) {
+            if (id(btn_clicks) == 1) {
+              id(gyver_toggle).execute();
+            } else if (id(btn_clicks) == 2) {
+              id(gyver_next_effect).execute();
+            } else if (id(btn_clicks) == 3) {
+              id(gyver_prev_effect).execute();
+            }
+            id(btn_clicks) = 0;
+          }
+
+          id(btn_last) = pressed;
