@@ -1,1 +1,2 @@
-# gyverlamp_esp32
+Лампа GyverLamp с эффектами из этого проекта https://github.com/SottNick/GyverLamp
+
